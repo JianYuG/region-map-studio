@@ -1,0 +1,75 @@
+import { reactive } from 'vue'
+import { DEFAULT_STYLES } from '../utils/style.js'
+
+const STORAGE_KEY = 'region-analysis-map-studio:v1'
+const AMAP_KEY_KEY = 'region-analysis-map-studio:amap-key'
+
+let uid = 1
+export function nextId(prefix = 'layer') {
+  return `${prefix}_${Date.now().toString(36)}_${uid++}`
+}
+
+export const editor = reactive({
+  projectName: '长三角区域发展分析图',
+  layers: [],
+  selectedLayerId: null,
+  tool: 'select',
+  /** 行政区编辑模式：默认关闭，需用户点击顶部「编辑图层」后才允许拖动/改顶点 */
+  editMode: false,
+  drawOpts: {
+    axisWidth: 14000,
+    axisArrow: true,
+    arcBend: 0.25,
+    smooth: false,
+    arrowType: 'triangle',
+    arrowPosition: 'end',
+    nodeShape: 'ring',
+  },
+  basemap: {
+    type: 'vector',
+    visible: true,
+    opacity: 1,
+    key: localStorage.getItem(AMAP_KEY_KEY) || '',
+  },
+  legend: {
+    enabled: false,
+    title: '图例',
+    x: 24,
+    y: 24,
+    bgOpacity: 0.86,
+    items: [],
+  },
+  status: '就绪',
+  loading: false,
+})
+
+export function setAmapKey(key) {
+  editor.basemap.key = (key || '').trim()
+  if (editor.basemap.key) localStorage.setItem(AMAP_KEY_KEY, editor.basemap.key)
+  else localStorage.removeItem(AMAP_KEY_KEY)
+}
+
+export function createLayerMeta({ name, kind, adcode = '', withChildren = false, featureCount = 0 }) {
+  return {
+    id: nextId(kind),
+    name,
+    kind,
+    visible: true,
+    // 行政区默认锁定，须通过顶部「编辑图层」开启编辑模式后才允许编辑
+    locked: kind === 'admin',
+    zIndex: 10 + editor.layers.length,
+    style: { ...(DEFAULT_STYLES[kind] || {}) },
+    adcode,
+    withChildren,
+    featureCount,
+    createdAt: Date.now(),
+  }
+}
+
+export function getLayerMeta(id) {
+  return editor.layers.find((l) => l.id === id) || null
+}
+
+export function setStatus(text) {
+  editor.status = text
+}
