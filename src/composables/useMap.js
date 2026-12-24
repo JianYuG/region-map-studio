@@ -49,6 +49,7 @@ let batchDepth = 0
 let historyTimer = null
 let drawingActive = false
 let arcStart = null
+let arcSegmentCount = 0
 let arcPreviewLayer = null
 
 const VERTEX_STYLE = [
@@ -296,7 +297,9 @@ function handleArcPoint(coordinate) {
     arrowPosition: editor.drawOpts.arrowPosition,
   })
   clearArcPreview()
+  arcSegmentCount++
   addFeatureLayer('line', feature, '弧形联络轴')
+  setStatus(`已绘制第 ${arcSegmentCount} 段弧形箭头，可继续单击起点与终点绘制下一段；点「✓ 完成绘制」或按 Enter 结束，Esc 取消`)
   return true
 }
 
@@ -338,6 +341,7 @@ function setTool(tool) {
   const map = mapInstance.value
   editor.tool = tool
   clearArcPreview()
+  if (tool === 'arc') arcSegmentCount = 0
   if (!map) return
 
   // 清理旧绘制交互：先标记失效并放弃未完成草图，再移除交互，避免旧交互的 drawend 误触发
@@ -382,18 +386,19 @@ function setTool(tool) {
     if (drawInteraction !== interaction) return
     if (drawingActive === false) return
     drawingActive = false
-    // 弧形箭头分起点/终点两次单击；其他工具完成一次 drawend 即结束
+    // 弧形箭头分起点/终点两次单击，可连续绘制多段，由用户主动结束；
+    // 其他工具完成一次 drawend 即自动回到选择模式
     const completed = tool === 'arc'
       ? handleArcPoint(evt.feature.getGeometry().getCoordinates())
       : (handleDrawEnd(tool, evt.feature), true)
-    if (completed) setTool('select')
+    if (completed && tool !== 'arc') setTool('select')
   })
 
   map.addInteraction(interaction)
-  const hint = config.finish === 'manual'
-    ? '单击添加节点，双击或按 Enter 完成，Esc 取消'
-    : tool === 'arc'
-      ? '依次单击起点与终点，完成后自动回到选择模式，Esc 取消'
+  const hint = tool === 'arc'
+    ? '依次单击起点与终点绘制弧线，可连续绘制多段；点「✓ 完成绘制」或按 Enter 结束，Esc 取消'
+    : config.finish === 'manual'
+      ? '单击添加节点，双击或按 Enter 完成，Esc 取消'
       : '单击地图放置，完成后自动回到选择模式，Esc 取消'
   setStatus(`已启用「${TOOL_LABEL[tool] || tool}」：${hint}`)
 }
@@ -466,8 +471,10 @@ async function addBoundaryLayer(areaItem, withChildren = false) {
     const data = await fetchBoundaryGeoJSON(areaItem.adcode, withChildren)
     const features = readBoundaryFeatures(data)
     if (!features.length) throw new Error('该行政区无可用边界数据')
+    const isCountry = String(areaItem.adcode) === '100000'
     const meta = createLayerMeta({
-      name: withChildren ? `${areaItem.name}（含下级）` : areaItem.name,
+      // 全国边界按标准全称展示，不加「（含下级）」后缀
+      name: withChildren && !isCountry ? `${areaItem.name}（含下级）` : areaItem.name,
       kind: 'admin',
       adcode: areaItem.adcode,
       withChildren,

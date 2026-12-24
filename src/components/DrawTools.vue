@@ -48,7 +48,7 @@
 
     <div class="section-title">图例</div>
     <el-button size="small" type="primary" plain style="width:100%" @click="generateLegend">✨ 生成图例</el-button>
-    <p class="tip">提示：折线/多边形/发展轴单击添加节点，双击或按 Enter 完成；顶部「✓ 完成绘制」可随时结束，Esc 取消绘制并回到选择模式。选择工具下支持拖动顶点、Alt+单击删点、拖边插点。</p>
+    <p class="tip">提示：折线/多边形/发展轴单击添加节点，双击或按 Enter 完成；弧形箭头依次单击起点与终点，可连续绘制多段，点「✓ 完成绘制」或按 Enter 结束，Esc 取消。选择工具下支持拖动顶点、Alt+单击删点、拖边插点。</p>
   </div>
 </template>
 

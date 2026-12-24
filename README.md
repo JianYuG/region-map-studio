@@ -30,12 +30,18 @@ npm install
 npm run dev
 ```
 
-启动后访问 `http://127.0.0.1:5173/`。
+启动后访问 `http://127.0.0.1:5173/`。开发服务器与生产预览均默认监听 `0.0.0.0`，同一局域网内的其他设备可通过 `http://<本机局域网IP>:5173` 访问（例如 `http://192.168.1.9:5173/`）。
 
 ```bash
 npm run build     # 生产构建，输出 dist/
-npm run preview   # 本地预览构建产物
+npm run preview   # 本地预览构建产物（http://<本机局域网IP>:4173）
 ```
+
+> **局域网访问排查**：若其他设备仍无法连接，通常是 Windows 防火墙拦截了入站连接，需放行 TCP 5173（开发）与 4173（预览）端口，例如以管理员身份运行：
+> ```powershell
+> New-NetFirewallRule -DisplayName "Vite Dev 5173" -Direction Inbound -Protocol TCP -LocalPort 5173 -Action Allow
+> ```
+> DataV 边界请求已自动省略 `Referer`（阿里云 CDN 的 Referer ACL 会拒绝局域网 IP 来源，返回 `403 denied by Referer ACL`）。若配置了高德 Key 的 Referer 白名单，还需把局域网访问形式（如 `http://192.168.1.9:5173/*`）一并加入，否则底图会被高德拒绝。开发服务器面向可信局域网使用，请勿直接暴露到公网。
 
 > 本机 `vite.config.js` 将 Vite 缓存目录指向 `D:/workbuddy_tool/vite-cache/region-map-studio`，以避免占用 C 盘；在其他机器上使用时可按需改回默认路径。
 
@@ -61,7 +67,7 @@ npm run preview   # 本地预览构建产物
 |---|---|---|
 | 底图 | 高德地图 | 版权 © 高德地图 GS(2025)5996；支持矢量、路网、卫星影像与影像注记切换 |
 | 行政区边界 | [阿里云 DataV GeoAtlas](https://geo.datav.aliyun.com/areas_v3/bound/100000_full.json) | `https://geo.datav.aliyun.com/areas_v3/bound/{adcode}.json` 与 `{adcode}_full.json`（含下级区县） |
-| 行政区名称索引 | `china-area-data` | 离线构建 adcode → 行政区名称索引，用于中文名 / 编码 / 拼音首字母搜索 |
+| 行政区名称索引 | `china-area-data` | 离线构建 adcode → 行政区名称索引，用于中文名 / 简称 / adcode 搜索 |
 
 - 两者同为 **GCJ-02**，以 `EPSG:4326` 读入后投影到 `EPSG:3857`，与高德 XYZ 瓦片精确对齐。
 - DataV 边界数据**仅供学习交流，非法定界线**，正式发布请按合规要求使用具备审图资质的标准地图服务。
@@ -106,7 +112,7 @@ npm run preview   # 本地预览构建产物
 | 工具 | 结束方式 |
 |---|---|
 | 节点图标、文字标注 | 单击放置后自动结束并回到「选择编辑」 |
-| 弧形箭头 | 依次单击起点与终点，完成后自动回到「选择编辑」 |
+| 弧形箭头 | 依次单击起点与终点生成一段弧线，**可连续绘制多段**；点「✓ 完成绘制」或按 Enter 结束，Esc 取消（未完成的当前段不提交） |
 | 发展轴线、快速多边形、联络折线 | 单击逐点添加，**双击**或按 **Enter** 或点顶部「✓ 完成绘制」结束 |
 | 任意绘制中 | 按 **Esc** 或点「✕ 取消」放弃当前草图 |
 

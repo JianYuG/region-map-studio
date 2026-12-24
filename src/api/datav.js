@@ -78,7 +78,10 @@ export async function fetchBoundaryGeoJSON(adcode, withChildren = false) {
   const url = `${DATAV_HOST}/${code}${withChildren ? '_full' : ''}.json`
   if (cache.has(url)) return cache.get(url)
 
-  const resp = await fetch(url)
+  // DataV CDN 的 Referer ACL 仅放行 localhost 等白名单来源；局域网 IP 访问时
+  // 带 Referer 会返回 403 (denied by Referer ACL)。仅对该请求省略 Referer，
+  // 不影响高德瓦片等其他请求。
+  const resp = await fetch(url, { referrerPolicy: 'no-referrer' })
   if (!resp.ok) throw new Error(`DataV 边界请求失败 (${resp.status}): ${url}`)
   const data = await resp.json()
   if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {

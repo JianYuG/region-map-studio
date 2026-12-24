@@ -56,6 +56,9 @@ const withChildren = ref(false)
 const results = computed(() => searchAreas(keyword.value, 30))
 
 const quickList = [
+  // 全国边界固定加载 100000_full.json：含省级行政区与 100000_JD 九段线，
+  // 100000.json 只有国界轮廓、不含九段线，故不受「加载下级区县」开关影响
+  { adcode: '100000', name: '中华人民共和国', level: 'country', forceWithChildren: true },
   { adcode: '310000', name: '上海市', level: 'province' },
   { adcode: '330100', name: '杭州市', level: 'city' },
   { adcode: '320500', name: '苏州市', level: 'city' },
@@ -65,15 +68,15 @@ const quickList = [
 ]
 
 function levelLabel(level) {
-  return { province: '省级', city: '地市', district: '区县' }[level] || '行政区'
+  return { country: '国家级', province: '省级', city: '地市', district: '区县' }[level] || '行政区'
 }
 function levelColor(level) {
-  return { province: '#39ffb6', city: '#38e8ff', district: '#ffb347' }[level] || '#8b5cf6'
+  return { country: '#39ffb6', province: '#39ffb6', city: '#38e8ff', district: '#ffb347' }[level] || '#8b5cf6'
 }
 
 async function add(item) {
   try {
-    await addBoundaryLayer(item, withChildren.value)
+    await addBoundaryLayer(item, item.forceWithChildren ?? withChildren.value)
     ElMessage.success(`已添加 ${item.name}`)
   } catch (err) {
     ElMessage.error(err.message)
