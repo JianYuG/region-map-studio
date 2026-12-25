@@ -37,8 +37,15 @@
       <el-switch v-model="editor.drawOpts.axisArrow" size="small" />
     </div>
     <div class="field-row">
+      <label>弧线弯曲方向</label>
+      <el-radio-group v-model="editor.drawOpts.arcDirection" size="small">
+        <el-radio-button value="left">向左弯</el-radio-button>
+        <el-radio-button value="right">向右弯</el-radio-button>
+      </el-radio-group>
+    </div>
+    <div class="field-row">
       <label>弧线弯曲度</label>
-      <el-slider v-model="editor.drawOpts.arcBend" :min="-0.6" :max="0.6" :step="0.05" size="small" style="flex:1" />
+      <el-slider v-model="editor.drawOpts.arcBend" :min="0" :max="0.6" :step="0.05" size="small" style="flex:1" />
       <span class="val">{{ editor.drawOpts.arcBend.toFixed(2) }}</span>
     </div>
     <div class="field-row">
@@ -48,7 +55,7 @@
 
     <div class="section-title">图例</div>
     <el-button size="small" type="primary" plain style="width:100%" @click="generateLegend">✨ 生成图例</el-button>
-    <p class="tip">提示：折线/多边形/发展轴单击添加节点，双击或按 Enter 完成；弧形箭头依次单击起点与终点，可连续绘制多段，点「✓ 完成绘制」或按 Enter 结束，Esc 取消。选择工具下支持拖动顶点、Alt+单击删点、拖边插点。</p>
+    <p class="tip">提示：折线/多边形/发展轴/弧形箭头均单击添加节点，双击或按 Enter 完成；弧形箭头按所选弯曲方向与弯曲度将相邻点连成弧段，点「✓ 完成绘制」可随时结束，Esc 取消。选择工具下支持拖动顶点、Alt+单击删点、拖边插点。</p>
   </div>
 </template>
 

@@ -20,6 +20,7 @@ export const editor = reactive({
     axisWidth: 14000,
     axisArrow: true,
     arcBend: 0.25,
+    arcDirection: 'left',
     smooth: false,
     arrowType: 'triangle',
     arrowPosition: 'end',

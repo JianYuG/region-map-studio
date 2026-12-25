@@ -13,7 +13,7 @@
       <el-switch v-model="withChildren" size="small" />
     </div>
 
-    <div class="list-scroll" style="max-height: 260px; overflow-y: auto;">
+    <div class="list-scroll" style="max-height: 400px; overflow-y: auto;">
       <div v-if="!keyword" class="hint">常用快捷添加：</div>
       <div v-for="item in quickList" :key="item.adcode" class="area-item" @click="add(item)">
         <span class="layer-swatch" :style="{ background: '#39ffb6' }"></span>

@@ -58,6 +58,20 @@ export function buildArcLine(start, end, bend = 0.25, segments = 40) {
 }
 
 /**
+ * 将连续多点的折线转为逐段相接的弧线（相邻两点间各生成一段二次贝塞尔弧）。
+ * bend 为弧高占弦长比例：正值沿前进方向左侧弯曲，负值向右弯曲。
+ */
+export function buildArcPolyline(coords, bend = 0.25, segments = 24) {
+  if (!Array.isArray(coords) || coords.length < 2) return coords
+  const out = []
+  for (let i = 0; i < coords.length - 1; i++) {
+    const seg = buildArcLine(coords[i], coords[i + 1], bend, segments)
+    out.push(...(i === 0 ? seg : seg.slice(1)))
+  }
+  return out
+}
+
+/**
  * 将折线扩成「发展轴线」带状多边形，可选末端箭头（渐宽 + 三角形箭尖）。
  * @param {number[][]} coords EPSG:3857 折线坐标
  * @param {object} opts { width: 带宽(米), arrow: 是否带箭尖, arrowLength: 箭尖长度(米), arrowHalfWidth: 箭翼半宽(米), taper: 起点收窄比例 }

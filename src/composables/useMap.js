@@ -25,7 +25,7 @@ import { AMAP_BASES, buildAmapUrl, MAP_ATTRIBUTION } from '../config/amap.js'
 import { fetchBoundaryGeoJSON, readBoundaryFeatures, exportFeatureCollection } from '../api/datav.js'
 import { editor, createLayerMeta, getLayerMeta, setStatus } from '../store/editor.js'
 import { buildStyleFunction, DEFAULT_STYLES, nodeSvg } from '../utils/style.js'
-import { buildAxisPolygon, buildArcLine, smoothLine } from '../utils/geometry.js'
+import { buildAxisPolygon, buildArcLine, buildArcPolyline, smoothLine } from '../utils/geometry.js'
 import { arrowSvgDataUri } from '../utils/arrow.js'
 import { exportMapPng, downloadJson } from '../utils/export.js'
 import { getDemoScene } from '../config/demos.js'
@@ -48,8 +48,6 @@ let restoring = false
 let batchDepth = 0
 let historyTimer = null
 let drawingActive = false
-let arcStart = null
-let arcSegmentCount = 0
 let arcPreviewLayer = null
 
 const VERTEX_STYLE = [
@@ -229,7 +227,7 @@ const DRAW_CONFIG = {
   polygon: { type: 'Polygon', layerName: '自定义区域', finish: 'manual' },
   axis: { type: 'LineString', layerName: '发展轴线', finish: 'manual' },
   line: { type: 'LineString', layerName: '联络轴线', finish: 'manual' },
-  arc: { type: 'Point', layerName: '弧形联络轴', finish: 'auto' },
+  arc: { type: 'LineString', layerName: '弧形联络轴', finish: 'manual' },
 }
 
 const TOOL_LABEL = {
@@ -237,18 +235,23 @@ const TOOL_LABEL = {
   axis: '发展轴线', line: '联络折线', arc: '弧形箭头',
 }
 
+/** 有符号弯曲度：兼容旧数据中 arcBend 为负值的情况，方向由 arcDirection 决定 */
+function getSignedArcBend() {
+  const magnitude = Math.abs(Number(editor.drawOpts.arcBend) || 0)
+  return editor.drawOpts.arcDirection === 'right' ? -magnitude : magnitude
+}
+
 const ARC_PREVIEW_STYLE = new Style({
   stroke: new Stroke({ color: '#ffb347', width: 3, lineDash: [8, 6] }),
   image: new CircleStyle({
-    radius: 6,
+    radius: 5,
     fill: new Fill({ color: '#ffb347' }),
     stroke: new Stroke({ color: '#ffffff', width: 2 }),
   }),
 })
 
-/** 清除弧形箭头的起点状态与临时预览层 */
+/** 清除弧形箭头的临时预览层 */
 function clearArcPreview() {
-  arcStart = null
   const map = mapInstance.value
   if (map && arcPreviewLayer) removeMapLayer(map, arcPreviewLayer)
   arcPreviewLayer = null
@@ -269,38 +272,20 @@ function ensureArcPreviewLayer() {
   return arcPreviewLayer
 }
 
-/** 更新弧形箭头实时预览（起点到当前鼠标位置的弧线） */
-function updateArcPreview(coordinate) {
-  if (!arcStart || !arcPreviewLayer || editor.tool !== 'arc') return
-  const arc = buildArcLine(arcStart, coordinate, editor.drawOpts.arcBend)
-  arcPreviewLayer.getSource().clear(true)
-  arcPreviewLayer.getSource().addFeatures([
-    new Feature({ geometry: new Point(arcStart) }),
-    new Feature({ geometry: new LineString(arc) }),
-  ])
-}
-
-/** 弧形箭头采用确定的「起点 → 终点」两步绘制；返回是否已生成要素 */
-function handleArcPoint(coordinate) {
-  if (!arcStart) {
-    arcStart = coordinate
-    const layer = ensureArcPreviewLayer()
-    layer.getSource().clear(true)
-    layer.getSource().addFeature(new Feature({ geometry: new Point(arcStart) }))
-    setStatus('已设置弧形箭头起点，请单击终点（Esc 取消）')
-    return false
+/** 根据草图控制点实时渲染连续弧线预览（含控制点） */
+function updateArcSketch(coords) {
+  if (!Array.isArray(coords) || coords.length < 2 || editor.tool !== 'arc') {
+    clearArcPreview()
+    return
   }
-  const arc = buildArcLine(arcStart, coordinate, editor.drawOpts.arcBend)
-  const feature = new Feature({ geometry: new LineString(arc) })
-  feature.set('styleOverride', {
-    arrowType: editor.drawOpts.arrowType,
-    arrowPosition: editor.drawOpts.arrowPosition,
-  })
-  clearArcPreview()
-  arcSegmentCount++
-  addFeatureLayer('line', feature, '弧形联络轴')
-  setStatus(`已绘制第 ${arcSegmentCount} 段弧形箭头，可继续单击起点与终点绘制下一段；点「✓ 完成绘制」或按 Enter 结束，Esc 取消`)
-  return true
+  const layer = ensureArcPreviewLayer()
+  if (!layer) return
+  const arc = buildArcPolyline(coords, getSignedArcBend(), 20)
+  layer.getSource().clear(true)
+  layer.getSource().addFeatures([
+    new Feature({ geometry: new LineString(arc) }),
+    ...coords.map((c) => new Feature({ geometry: new Point(c) })),
+  ])
 }
 
 /** 处理一次绘制完成的要素 */
@@ -328,6 +313,15 @@ function handleDrawEnd(tool, feature) {
       arrowPosition: editor.drawOpts.arrowPosition,
     })
     addFeatureLayer('line', feature, '联络轴线')
+  } else if (tool === 'arc') {
+    if (coords.length < 2) return
+    const arcCoords = buildArcPolyline(coords, getSignedArcBend())
+    feature.setGeometry(new LineString(arcCoords))
+    feature.set('styleOverride', {
+      arrowType: editor.drawOpts.arrowType,
+      arrowPosition: editor.drawOpts.arrowPosition,
+    })
+    addFeatureLayer('line', feature, '弧形联络轴')
   } else if (tool === 'node') {
     feature.set('styleOverride', { shape: editor.drawOpts.nodeShape })
     addFeatureLayer('node', feature, '节点图标')
@@ -341,7 +335,6 @@ function setTool(tool) {
   const map = mapInstance.value
   editor.tool = tool
   clearArcPreview()
-  if (tool === 'arc') arcSegmentCount = 0
   if (!map) return
 
   // 清理旧绘制交互：先标记失效并放弃未完成草图，再移除交互，避免旧交互的 drawend 误触发
@@ -368,9 +361,24 @@ function setTool(tool) {
     maxPoints: config.maxPoints,
     // 阻止绘制点击冒泡到 DoubleClickZoom 等默认交互（OL 官方 issue #3610）
     stopClick: true,
-    style: buildStyleFunction({ kind: drawStyleKind, style: { ...DEFAULT_STYLES[drawStyleKind] } }, true),
+    // 弧形箭头用临时预览层渲染真实弧线，隐藏 OL 默认的直线草图
+    style: tool === 'arc'
+      ? new Style({})
+      : buildStyleFunction({ kind: drawStyleKind, style: { ...DEFAULT_STYLES[drawStyleKind] } }, true),
   })
   drawInteraction = interaction
+
+  if (tool === 'arc') {
+    // OL Draw 每次更新草图都会重建 overlay 中的草图要素，因此监听集合的 addfeature
+    // 并读取当前 LineString 草图坐标，实时重绘连续弧线预览
+    const sketchSource = interaction.getOverlay().getSource()
+    const refreshSketch = () => {
+      if (drawInteraction !== interaction || editor.tool !== 'arc') return
+      const line = sketchSource.getFeatures().find((f) => f.getGeometry()?.getType() === 'LineString')
+      updateArcSketch(line?.getGeometry()?.getCoordinates() || [])
+    }
+    sketchSource.on('addfeature', refreshSketch)
+  }
 
   interaction.on('drawstart', () => {
     drawingActive = true
@@ -378,6 +386,7 @@ function setTool(tool) {
 
   interaction.on('drawabort', () => {
     drawingActive = false
+    clearArcPreview()
     setStatus('已取消当前绘制')
   })
 
@@ -386,20 +395,15 @@ function setTool(tool) {
     if (drawInteraction !== interaction) return
     if (drawingActive === false) return
     drawingActive = false
-    // 弧形箭头分起点/终点两次单击，可连续绘制多段，由用户主动结束；
-    // 其他工具完成一次 drawend 即自动回到选择模式
-    const completed = tool === 'arc'
-      ? handleArcPoint(evt.feature.getGeometry().getCoordinates())
-      : (handleDrawEnd(tool, evt.feature), true)
-    if (completed && tool !== 'arc') setTool('select')
+    clearArcPreview()
+    handleDrawEnd(tool, evt.feature)
+    setTool('select')
   })
 
   map.addInteraction(interaction)
-  const hint = tool === 'arc'
-    ? '依次单击起点与终点绘制弧线，可连续绘制多段；点「✓ 完成绘制」或按 Enter 结束，Esc 取消'
-    : config.finish === 'manual'
-      ? '单击添加节点，双击或按 Enter 完成，Esc 取消'
-      : '单击地图放置，完成后自动回到选择模式，Esc 取消'
+  const hint = config.finish === 'manual'
+    ? '单击添加节点，双击或按 Enter 完成，Esc 取消'
+    : '单击地图放置，完成后自动回到选择模式，Esc 取消'
   setStatus(`已启用「${TOOL_LABEL[tool] || tool}」：${hint}`)
 }
 
@@ -860,7 +864,6 @@ export function initMap(targetEl) {
   })
 
   map.on('pointermove', (evt) => {
-    updateArcPreview(evt.coordinate)
     const el = map.getTargetElement()
     if (!el) return
     el.style.cursor = editor.tool !== 'select' ? 'crosshair' : (map.hasFeatureAtPixel(evt.pixel) ? 'pointer' : 'default')
@@ -874,6 +877,13 @@ export function initMap(targetEl) {
     if (!suppressWatch) syncAllLayers()
   }, { deep: true })
   watch(() => ({ ...editor.basemap }), () => resetBasemap(), { deep: true })
+  // 绘制过程中调整弯曲方向/弯曲度时，实时刷新弧形预览
+  watch(() => [editor.drawOpts.arcBend, editor.drawOpts.arcDirection], () => {
+    if (editor.tool !== 'arc' || !drawInteraction) return
+    const sketch = drawInteraction.getOverlay().getSource().getFeatures()
+      .find((f) => f.getGeometry()?.getType() === 'LineString')
+    if (sketch) updateArcSketch(sketch.getGeometry()?.getCoordinates() || [])
+  })
 
   // 建立初始基线，保证首次操作（如加载示例）也能被撤销
   historyStack = [JSON.stringify(serializeProject())]
