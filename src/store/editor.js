@@ -10,7 +10,7 @@ export function nextId(prefix = 'layer') {
 }
 
 export const editor = reactive({
-  projectName: '长三角区域发展分析图',
+  projectName: '分析图',
   layers: [],
   selectedLayerId: null,
   tool: 'select',

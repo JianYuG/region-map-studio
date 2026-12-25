@@ -3,8 +3,8 @@
     <div class="brand">
       <span class="brand-mark">◈</span>
       <div class="brand-text">
-        <strong>区域分析图编辑器</strong>
-        <small>Region Analysis Map Studio</small>
+        <strong>地图编辑器</strong>
+        <small>Map Studio</small>
       </div>
     </div>
 
