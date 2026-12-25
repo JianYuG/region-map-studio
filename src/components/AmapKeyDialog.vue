@@ -27,6 +27,14 @@
       <el-switch v-model="editor.basemap.visible" size="small" />
     </div>
     <div class="field-row">
+      <label>矢量地图标注</label>
+      <span class="label-control"><el-switch v-model="editor.basemap.vectorLabel" size="small" /><span class="field-hint">矢量 / 路网地名与 POI</span></span>
+    </div>
+    <div class="field-row">
+      <label>影像地图标注</label>
+      <span class="label-control"><el-switch v-model="editor.basemap.satelliteLabel" size="small" /><span class="field-hint">影像道路与地名</span></span>
+    </div>
+    <div class="field-row">
       <label>底图透明度</label>
       <el-slider v-model="editor.basemap.opacity" :min="0.1" :max="1" :step="0.05" size="small" style="flex:1" />
     </div>
@@ -67,4 +75,6 @@ function save() {
 .steps { color: var(--text-1); font-size: 11px; line-height: 1.9; padding-left: 18px; margin: 6px 0 14px; }
 .steps a { color: var(--accent-2); }
 .key-hint { color: var(--text-2); font-size: 10px; line-height: 1.6; margin-top: 4px; }
+.label-control { display: inline-flex; align-items: center; gap: 8px; }
+.field-hint { color: var(--text-2); font-size: 10px; }
 </style>

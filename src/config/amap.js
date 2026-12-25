@@ -15,26 +15,42 @@ export const AMAP_KEY_PLACEHOLDER = '请在高德开放平台自行申请 Web �
 const envKey = (import.meta.env.VITE_AMAP_KEY || '').trim()
 export const DEFAULT_AMAP_KEY = envKey && !envKey.includes('申请') ? envKey : ''
 
+/**
+ * 高德底图与注记独立分层：
+ * - 矢量/路网：scl=2 返回 512px 无注记底图，scl=1 返回 256px 透明注记层，二者地理范围一致
+ * - 影像：style=6 为无注记影像，style=8 为透明道路与地名注记层
+ * 因此注记可以作为独立图层开关显示/隐藏，而不影响底图本身。
+ */
 export const AMAP_BASES = {
   vector: {
-    label: '高德标准矢量',
-    url: 'https://wprd0{1-4}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=7&x={x}&y={y}&z={z}',
+    label: '高德标准矢量（无注记）',
+    url: 'https://wprd0{1-4}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&scl=2&style=7&x={x}&y={y}&z={z}',
     maxZoom: 18,
+    tileSize: 512,
+  },
+  vectorLabel: {
+    label: '高德矢量注记',
+    url: 'https://wprd0{1-4}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&scl=1&style=7&x={x}&y={y}&z={z}',
+    maxZoom: 18,
+    tileSize: 256,
   },
   road: {
-    label: '高德路网简版',
-    url: 'https://webrd0{1-4}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
+    label: '高德路网简版（无注记）',
+    url: 'https://webrd0{1-4}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&scl=2&style=8&x={x}&y={y}&z={z}',
     maxZoom: 18,
+    tileSize: 512,
   },
   satellite: {
     label: '高德卫星影像',
     url: 'https://webst0{1-4}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}',
     maxZoom: 18,
+    tileSize: 256,
   },
   satelliteLabel: {
     label: '高德影像注记',
     url: 'https://webst0{1-4}.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}',
     maxZoom: 18,
+    tileSize: 256,
   },
 }
 

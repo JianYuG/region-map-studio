@@ -90,7 +90,7 @@ export async function exportMapPng(map, legend, options = {}) {
     filename = '区域分析图.png',
   } = options
 
-  const baseLayers = map.getLayers().getArray().filter((l) => l.get('layerRole') === 'basemap')
+  const baseLayers = map.getLayers().getArray().filter((l) => ['basemap', 'basemap-label'].includes(l.get('layerRole')))
   const oldVisible = baseLayers.map((l) => l.getVisible())
   const oldRatio = map.getPixelRatio()
 

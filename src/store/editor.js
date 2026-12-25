@@ -30,6 +30,9 @@ export const editor = reactive({
     type: 'vector',
     visible: true,
     opacity: 1,
+    // 矢量（含路网）与影像注记独立控制是否显示
+    vectorLabel: true,
+    satelliteLabel: true,
     key: localStorage.getItem(AMAP_KEY_KEY) || '',
   },
   legend: {

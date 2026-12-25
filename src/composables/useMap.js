@@ -61,29 +61,32 @@ const VERTEX_STYLE = [
 ]
 
 function buildBasemapLayers() {
-  const { type, visible, opacity, key } = editor.basemap
+  const { type, visible, opacity, vectorLabel, satelliteLabel, key } = editor.basemap
   const layers = []
-  const add = (baseKey, role = 'basemap', z = 0) => {
+  const add = (baseKey, role = 'basemap', z = 0, labelOn = true) => {
     const cfg = AMAP_BASES[baseKey]
     if (!cfg) return
     layers.push(new TileLayer({
       layerRole: role,
       zIndex: z,
-      visible,
+      // 注记层同时受「显示底图」与对应类型注记开关控制
+      visible: visible && labelOn,
       opacity,
       source: new XYZ({
         url: buildAmapUrl(baseKey, key),
         maxZoom: cfg.maxZoom,
+        tileSize: cfg.tileSize || 256,
         crossOrigin: 'anonymous',
         attributions: MAP_ATTRIBUTION,
       }),
     }))
   }
-  if (type === 'vector') add('vector', 'basemap', 0)
-  else if (type === 'road') add('road', 'basemap', 0)
-  else if (type === 'satellite') {
+  if (type === 'vector' || type === 'road') {
+    add(type, 'basemap', 0)
+    add('vectorLabel', 'basemap-label', 1, vectorLabel)
+  } else if (type === 'satellite') {
     add('satellite', 'basemap', 0)
-    add('satelliteLabel', 'basemap-label', 1)
+    add('satelliteLabel', 'basemap-label', 1, satelliteLabel)
   }
   return layers
 }
@@ -690,14 +693,59 @@ function clearAll() {
   return true
 }
 
-// ---------------- 图例生成 ----------------
+// ---------------- 图例生成与维护 ----------------
+/** 图例项唯一键：类型(shape) + 名称(label) 相同即视为重复 */
+function legendItemKey(item) {
+  return `${item.shape || 'node'}|${String(item.label || '').trim()}`
+}
+
+/** 删除单个图例项（支持用户手动删除重复项或任意项） */
+function removeLegendItem(index) {
+  if (index < 0 || index >= editor.legend.items.length) return false
+  editor.legend.items.splice(index, 1)
+  if (!editor.legend.items.length) editor.legend.enabled = false
+  scheduleHistory()
+  setStatus('已删除图例项')
+  return true
+}
+
+/** 一键清理同类型同名的重复图例，保留首次出现的项 */
+function dedupeLegendItems() {
+  const seen = new Set()
+  const kept = []
+  let removed = 0
+  for (const item of editor.legend.items) {
+    const key = legendItemKey(item)
+    if (seen.has(key)) { removed++; continue }
+    seen.add(key)
+    kept.push(item)
+  }
+  if (!removed) {
+    setStatus('图例中无同类型同名的重复项')
+    return 0
+  }
+  editor.legend.items = kept
+  if (!kept.length) editor.legend.enabled = false
+  scheduleHistory()
+  setStatus(`已删除 ${removed} 个同类型同名的重复图例`)
+  return removed
+}
+
 function generateLegend() {
   const items = []
+  const seen = new Set()
+  let skipped = 0
+  const pushUnique = (item) => {
+    const key = legendItemKey(item)
+    if (seen.has(key)) { skipped++; return }
+    seen.add(key)
+    items.push(item)
+  }
   for (const meta of [...editor.layers].reverse()) {
     if (!meta.visible) continue
     const s = meta.style || {}
     if (['admin', 'polygon', 'axis'].includes(meta.kind)) {
-      items.push({
+      pushUnique({
         label: meta.name,
         shape: 'area',
         fill: s.fillColor,
@@ -705,7 +753,7 @@ function generateLegend() {
         stroke: s.strokeColor,
       })
     } else if (meta.kind === 'line') {
-      items.push({
+      pushUnique({
         label: meta.name,
         shape: 'line',
         color: s.color,
@@ -714,12 +762,13 @@ function generateLegend() {
           : null,
       })
     } else if (meta.kind === 'node') {
-      items.push({ label: meta.name, shape: 'node', color: s.color, nodeStyle: { ...s } })
+      pushUnique({ label: meta.name, shape: 'node', color: s.color, nodeStyle: { ...s } })
     }
   }
   editor.legend.items = items
-  editor.legend.enabled = true
-  setStatus(`已生成 ${items.length} 项图例，可微调`)
+  editor.legend.enabled = items.length > 0
+  scheduleHistory()
+  setStatus(`已生成 ${items.length} 项图例${skipped ? `（已合并 ${skipped} 个同类型同名重复项）` : ''}，可微调`)
 }
 
 export function getNodeLegendSvg(nodeStyle) {
@@ -922,6 +971,8 @@ export {
   redo,
   clearAll,
   generateLegend,
+  removeLegendItem,
+  dedupeLegendItems,
   loadDemoScene,
   serializeProject,
   restoreSnapshot,

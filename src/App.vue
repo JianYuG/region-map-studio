@@ -15,6 +15,13 @@
           <div class="map-tool-divider"></div>
           <el-button class="map-tool-btn" size="small" :type="editor.basemap.type === 'vector' ? 'success' : 'default'" title="矢量地图" @click="switchBase('vector')">矢量</el-button>
           <el-button class="map-tool-btn" size="small" :type="editor.basemap.type === 'satellite' ? 'success' : 'default'" title="影像地图" @click="switchBase('satellite')">影像</el-button>
+          <el-button
+            class="map-tool-btn"
+            size="small"
+            :type="currentLabelVisible ? 'success' : 'default'"
+            :title="currentLabelTitle"
+            @click="toggleCurrentLabel"
+          >{{ currentLabelVisible ? '标注 开' : '标注 关' }}</el-button>
         </div>
 
         <div v-if="editor.tool !== 'select'" class="draw-control-bar">
@@ -41,7 +48,7 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import TopBar from './components/TopBar.vue'
 import LeftPanel from './components/LeftPanel.vue'
 import Inspector from './components/Inspector.vue'
@@ -66,6 +73,18 @@ const exportVisible = ref(false)
 
 function switchBase(type) {
   editor.basemap.type = type
+}
+
+// 当前底图对应的注记开关：矢量/路网共用 vectorLabel，影像使用 satelliteLabel
+const currentLabelKey = computed(() => (editor.basemap.type === 'satellite' ? 'satelliteLabel' : 'vectorLabel'))
+const currentLabelVisible = computed(() => Boolean(editor.basemap[currentLabelKey.value]))
+const currentLabelTitle = computed(() =>
+  editor.basemap.type === 'satellite'
+    ? '显示/隐藏影像地图标注（道路与地名）'
+    : '显示/隐藏矢量地图标注（地名与 POI）',
+)
+function toggleCurrentLabel() {
+  editor.basemap[currentLabelKey.value] = !editor.basemap[currentLabelKey.value]
 }
 
 function zoomBy(delta) {
