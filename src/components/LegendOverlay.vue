@@ -12,6 +12,7 @@
       <span class="legend-swatch" v-if="item.shape === 'area'" :style="{ background: hexToRgba(item.fill, item.fillOpacity ?? 0.3), border: '2px solid ' + (item.stroke || '#7dffcf') }"></span>
       <span class="legend-line" v-else-if="item.shape === 'line'" :style="{ borderColor: item.color }"></span>
       <span class="legend-arrow" v-else-if="item.icon"><img :src="item.icon" /></span>
+      <span class="legend-arrow" v-else-if="item.nodeStyle?.iconId"><img :src="symbolSvgDataUri(item.nodeStyle.iconId, item.nodeStyle.color)" /></span>
       <span class="legend-swatch" v-else :style="{ borderRadius: '50%', background: hexToRgba(item.color, 0.35), border: '2px solid ' + item.color }"></span>
       <el-input v-model="item.label" size="small" class="legend-edit" />
       <button class="icon-btn legend-del" :title="duplicateKeys.has(legendKey(item)) ? '删除重复图例项' : '删除图例项'" @pointerdown.stop @click="removeLegendItem(idx)">✕</button>
@@ -29,6 +30,7 @@ import { computed } from 'vue'
 import { editor } from '../store/editor.js'
 import { generateLegend, removeLegendItem, dedupeLegendItems } from '../composables/useMap.js'
 import { hexToRgba } from '../utils/style.js'
+import { symbolSvgDataUri } from '../utils/symbolLibrary.js'
 
 function legendKey(item) {
   return `${item.shape || 'node'}|${String(item.label || '').trim()}`

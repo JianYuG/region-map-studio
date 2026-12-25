@@ -5,8 +5,15 @@
     <div class="studio-body">
       <LeftPanel />
 
-      <main class="map-stage">
+      <main
+        class="map-stage"
+        :class="{ 'is-drop-target': dropActive }"
+        @dragover.prevent="onDragOver"
+        @dragleave="onDragLeave"
+        @drop.prevent="onDrop"
+      >
         <div ref="mapEl" class="map-canvas"></div>
+        <img v-if="dropActive && dropGhost" class="drop-ghost" :src="dropGhost" :style="{ left: dropPos.x + 'px', top: dropPos.y + 'px' }" />
 
         <div class="map-overlay-controls">
           <el-button class="map-tool-btn map-tool-round" size="small" circle title="放大" @click="zoomBy(1)">＋</el-button>
@@ -59,7 +66,9 @@ import { editor } from './store/editor.js'
 import {
   initMap, mapInstance, getCoordinateInfo, removeLayer, undo, redo,
   finishDrawing, cancelDrawing, scheduleHistory, clearPendingHistory, fitAll,
+  dropSymbolAtPixel,
 } from './composables/useMap.js'
+import { ICON_DRAG_MIME, symbolSvgDataUri } from './utils/symbolLibrary.js'
 
 const TOOL_LABELS = {
   node: '节点图标', axis: '发展轴线', polygon: '快速多边形',
@@ -70,6 +79,33 @@ const mapEl = ref(null)
 const coord = ref('')
 const keyVisible = ref(false)
 const exportVisible = ref(false)
+
+// 图标样式库拖放到地图：实时预览 + 按落点像素转换成地图坐标
+const dropActive = ref(false)
+const dropPos = ref({ x: 0, y: 0 })
+const dropGhost = computed(() => symbolSvgDataUri(editor.drawOpts.iconId, editor.drawOpts.symbolColor))
+
+function onDragOver(e) {
+  if (!e.dataTransfer?.types?.includes(ICON_DRAG_MIME)) return
+  e.dataTransfer.dropEffect = 'copy'
+  dropActive.value = true
+  const rect = mapEl.value?.getBoundingClientRect()
+  if (rect) dropPos.value = { x: e.clientX - rect.left, y: e.clientY - rect.top }
+}
+
+function onDragLeave(e) {
+  if (e.currentTarget.contains(e.relatedTarget)) return
+  dropActive.value = false
+}
+
+function onDrop(e) {
+  const iconId = e.dataTransfer?.getData(ICON_DRAG_MIME) || editor.drawOpts.iconId
+  dropActive.value = false
+  if (!iconId) return
+  const rect = mapEl.value?.getBoundingClientRect()
+  if (!rect) return
+  dropSymbolAtPixel([e.clientX - rect.left, e.clientY - rect.top], iconId)
+}
 
 function switchBase(type) {
   editor.basemap.type = type

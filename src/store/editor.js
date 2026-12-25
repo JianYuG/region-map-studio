@@ -25,6 +25,10 @@ export const editor = reactive({
     arrowType: 'triangle',
     arrowPosition: 'end',
     nodeShape: 'ring',
+    // 图标样式库：当前选中的预设图标与拖放/放置后的默认颜色、半径
+    iconId: '',
+    symbolColor: '#ff4d2e',
+    symbolSize: 16,
   },
   basemap: {
     type: 'vector',

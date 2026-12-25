@@ -27,6 +27,7 @@ import { editor, createLayerMeta, getLayerMeta, setStatus } from '../store/edito
 import { buildStyleFunction, DEFAULT_STYLES, nodeSvg } from '../utils/style.js'
 import { buildAxisPolygon, buildArcLine, buildArcPolyline, smoothLine } from '../utils/geometry.js'
 import { arrowSvgDataUri } from '../utils/arrow.js'
+import { getIconById } from '../utils/symbolLibrary.js'
 import { exportMapPng, downloadJson } from '../utils/export.js'
 import { getDemoScene } from '../config/demos.js'
 
@@ -291,6 +292,18 @@ function updateArcSketch(coords) {
   ])
 }
 
+/** 图标样式库预设的 node 图层样式覆盖 */
+function symbolStyleOverride(icon) {
+  return {
+    shape: 'symbol',
+    iconId: icon.id,
+    color: editor.drawOpts.symbolColor,
+    radius: editor.drawOpts.symbolSize,
+    glowBlur: 8,
+    strokeColor: '#ffffff',
+  }
+}
+
 /** 处理一次绘制完成的要素 */
 function handleDrawEnd(tool, feature) {
   const coords = feature.getGeometry().getCoordinates()
@@ -326,8 +339,11 @@ function handleDrawEnd(tool, feature) {
     })
     addFeatureLayer('line', feature, '弧形联络轴')
   } else if (tool === 'node') {
-    feature.set('styleOverride', { shape: editor.drawOpts.nodeShape })
-    addFeatureLayer('node', feature, '节点图标')
+    const icon = getIconById(editor.drawOpts.iconId)
+    feature.set('styleOverride', icon
+      ? symbolStyleOverride(icon)
+      : { shape: editor.drawOpts.nodeShape })
+    addFeatureLayer('node', feature, icon ? icon.name : '节点图标')
   } else if (tool === 'text') {
     addFeatureLayer('text', feature, '文字标注')
   }
@@ -466,6 +482,26 @@ function addFeatureLayer(kind, feature, name, extra = {}) {
   const meta = createLayerMeta({ name, kind, featureCount: 1, ...extra })
   if (Object.keys(override).length) Object.assign(meta.style, override)
   return addVectorLayer(meta, [feature])
+}
+
+/** 将图标样式库中的预设图标添加到指定地图坐标（拖放落点或点击放置共用） */
+function addSymbolAt(coordinate, iconOrId) {
+  const icon = typeof iconOrId === 'string' ? getIconById(iconOrId) : iconOrId
+  if (!icon || !Array.isArray(coordinate) || coordinate.length < 2) return null
+  if (editor.tool !== 'select') setTool('select')
+  const feature = new Feature({ geometry: new Point(coordinate) })
+  feature.set('styleOverride', symbolStyleOverride(icon))
+  const layer = addFeatureLayer('node', feature, icon.name)
+  setStatus(`已添加图标「${icon.name}」，可直接拖动或调整样式`)
+  return layer
+}
+
+/** 从地图容器像素坐标放置预设图标（供 HTML5 drop 调用） */
+function dropSymbolAtPixel(pixel, iconId) {
+  const map = mapInstance.value
+  if (!map || !Array.isArray(pixel) || pixel.length < 2) return null
+  const coordinate = map.getCoordinateFromPixel(pixel)
+  return addSymbolAt(coordinate, iconId)
 }
 
 /** 加载行政区边界（DataV GeoAtlas） */
@@ -962,6 +998,8 @@ export {
   endBatch,
   addBoundaryLayer,
   addFeatureLayer,
+  addSymbolAt,
+  dropSymbolAtPixel,
   removeLayer,
   moveLayer,
   fitLayer,

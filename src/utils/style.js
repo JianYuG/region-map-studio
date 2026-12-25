@@ -6,6 +6,7 @@ import Stroke from 'ol/style/Stroke.js'
 import Point from 'ol/geom/Point.js'
 import { fromLonLat } from 'ol/proj.js'
 import { buildArrowStyles } from './arrow.js'
+import { getIconById } from './symbolLibrary.js'
 
 export const NODE_SHAPES = [
   { value: 'ring', label: '圆环' },
@@ -75,6 +76,7 @@ export const DEFAULT_STYLES = {
   },
   node: {
     shape: 'ring',
+    iconId: '',
     radius: 18,
     radiusY: 12,
     color: '#ff5ea8',
@@ -188,7 +190,7 @@ const nodeSvgCache = new Map()
 function nodeSvg(meta) {
   const s = { ...DEFAULT_STYLES.node, ...meta }
   const key = JSON.stringify([
-    s.shape, s.radius, s.radiusY, s.color, s.strokeColor, s.strokeWidth, s.glowBlur, s.opacity,
+    s.shape, s.iconId, s.radius, s.radiusY, s.color, s.strokeColor, s.strokeWidth, s.glowBlur, s.opacity,
   ])
   if (nodeSvgCache.has(key)) return nodeSvgCache.get(key) // { uri, size }
 
@@ -242,6 +244,21 @@ function nodeSvg(meta) {
         pts.push(`${(cx + Math.cos(ang) * rx).toFixed(1)},${(cy + Math.sin(ang) * rx).toFixed(1)}`)
       }
       body = `<polygon points="${pts.join(' ')}" fill="${hexToRgba(c, 0.28)}" stroke="${c}" stroke-width="${sw + 1}"/>`
+      break
+    }
+    case 'symbol': {
+      const icon = getIconById(s.iconId)
+      if (icon) {
+        const target = Math.max(24, Math.min(96, (Number(s.radius) || 16) * 2.6))
+        const scale = target / 48
+        const offset = (size - target) / 2
+        const inner = String(icon.body || '')
+          .replaceAll('__C__', c)
+          .replaceAll('__S__', sc)
+        body = `<g transform="translate(${offset.toFixed(1)} ${offset.toFixed(1)}) scale(${scale.toFixed(3)})">${inner}</g>`
+      } else {
+        body = `<circle cx="${cx}" cy="${cy}" r="${rx}" fill="none" stroke="${c}" stroke-width="${sw + 2}"/>`
+      }
       break
     }
     default:

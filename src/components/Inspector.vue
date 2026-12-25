@@ -135,15 +135,23 @@
       <template v-if="meta.kind === 'node'">
         <div class="section-title">节点图标</div>
         <div class="field-row">
+          <label>预设图标</label>
+          <el-select v-model="iconSelectValue" size="small" clearable placeholder="基础几何形状">
+            <el-option-group v-for="cat in ICON_CATEGORIES" :key="cat" :label="cat">
+              <el-option v-for="ic in getIconsByCategory(cat)" :key="ic.id" :label="ic.name" :value="ic.id" />
+            </el-option-group>
+          </el-select>
+        </div>
+        <div v-if="!meta.style.iconId" class="field-row">
           <label>形状</label>
           <el-select v-model="meta.style.shape" size="small">
             <el-option v-for="n in NODE_SHAPES" :key="n.value" :label="n.label" :value="n.value" />
           </el-select>
         </div>
-        <div class="field-row"><label>主色</label><el-color-picker v-model="meta.style.color" size="small" /></div>
+        <div class="field-row"><label>{{ meta.style.iconId ? '图标颜色' : '主色' }}</label><el-color-picker v-model="meta.style.color" size="small" /></div>
         <div class="field-row"><label>描边色</label><el-color-picker v-model="meta.style.strokeColor" size="small" /></div>
         <div class="field-row">
-          <label>半径</label>
+          <label>{{ meta.style.iconId ? '图标尺寸' : '半径' }}</label>
           <el-slider v-model="meta.style.radius" :min="6" :max="60" size="small" style="flex:1" />
           <span class="val">{{ meta.style.radius }}</span>
         </div>
@@ -207,9 +215,18 @@ import { editor, getLayerMeta } from '../store/editor.js'
 import { pushHistory } from '../composables/useMap.js'
 import { ARROW_TYPES, ARROW_POSITIONS } from '../utils/arrow.js'
 import { NODE_SHAPES } from '../utils/style.js'
+import { ICON_CATEGORIES, getIconsByCategory } from '../utils/symbolLibrary.js'
 
 const meta = computed(() => getLayerMeta(editor.selectedLayerId))
 const dashKey = ref('solid')
+const iconSelectValue = computed({
+  get: () => meta.value?.style?.iconId || '',
+  set: (val) => {
+    if (!meta.value) return
+    meta.value.style.iconId = val || ''
+    meta.value.style.shape = val ? 'symbol' : 'ring'
+  },
+})
 
 watch(meta, (m) => {
   if (!m) return
