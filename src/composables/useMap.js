@@ -20,6 +20,7 @@ import Fill from 'ol/style/Fill.js'
 import Stroke from 'ol/style/Stroke.js'
 import { defaults as defaultInteractions } from 'ol/interaction/defaults.js'
 import { fromLonLat, toLonLat } from 'ol/proj.js'
+import { getRenderPixel } from 'ol/render.js'
 import { boundingExtent, getCenter } from 'ol/extent.js'
 import { AMAP_BASES, buildAmapUrl, MAP_ATTRIBUTION } from '../config/amap.js'
 import { fetchBoundaryGeoJSON, readBoundaryFeatures, exportFeatureCollection } from '../api/datav.js'
@@ -51,6 +52,118 @@ let historyTimer = null
 let drawingActive = false
 let arcPreviewLayer = null
 
+// ---------------- 行政区掩膜裁剪 ----------------
+// 参考 OpenLayers 官方 layer-clipping 示例：在图层自身的 prerender 中设置 canvas clip、
+// postrender 立即 restore，裁剪只作用于当前图层，不会擦除主画布上的其他图层。
+const clippedLayers = new WeakSet()
+let maskVersion = 0
+let clipCacheFrame = null
+let clipCacheVersion = -1
+let clipCachePath = null
+
+function getActiveMaskMeta() {
+  return editor.layers.find((m) => m.kind === 'admin' && m.isMask) || null
+}
+
+function invalidateMaskCache() {
+  maskVersion++
+  clipCacheFrame = null
+  clipCachePath = null
+}
+
+/** 构建当前掩膜在渲染画布坐标系下的 Path2D（同一渲染帧内复用） */
+function buildMaskPath(event) {
+  const map = mapInstance.value
+  const meta = getActiveMaskMeta()
+  if (!map || !meta) return null
+  const layer = vectorLayers.get(meta.id)
+  if (!layer) return null
+  if (clipCacheFrame === event.frameState && clipCacheVersion === maskVersion && clipCachePath) {
+    return clipCachePath
+  }
+  const path = new Path2D()
+  let hasArea = false
+  layer.getSource().getFeatures().forEach((feature) => {
+    const geom = feature.getGeometry()
+    if (!geom) return
+    const type = geom.getType()
+    // 九段线等线要素不参与区域裁剪，仅 Polygon / MultiPolygon 构成掩膜范围
+    if (type !== 'Polygon' && type !== 'MultiPolygon') return
+    const polygons = type === 'Polygon' ? [geom.getCoordinates()] : geom.getCoordinates()
+    for (const rings of polygons) {
+      for (const ring of rings || []) {
+        if (!Array.isArray(ring) || ring.length < 3) continue
+        for (let i = 0; i < ring.length; i++) {
+          const px = map.getPixelFromCoordinate(ring[i])
+          const target = getRenderPixel(event, px)
+          if (i === 0) path.moveTo(target[0], target[1])
+          else path.lineTo(target[0], target[1])
+        }
+        path.closePath()
+        hasArea = true
+      }
+    }
+  })
+  if (!hasArea) return null
+  clipCacheFrame = event.frameState
+  clipCacheVersion = maskVersion
+  clipCachePath = path
+  return path
+}
+
+/** 为底图/业务图层挂接掩膜裁剪钩子（幂等，图层重建后自动生效） */
+function attachMaskClip(layer) {
+  if (!layer || clippedLayers.has(layer)) return
+  clippedLayers.add(layer)
+  let clipActive = false
+  layer.on('prerender', (event) => {
+    clipActive = false
+    const meta = getActiveMaskMeta()
+    if (!meta) return
+    // 掩膜图层自身同样裁剪，避免其边界发光渗出到掩膜范围外
+    const path = buildMaskPath(event)
+    if (!path) return
+    event.context.save()
+    event.context.clip(path, 'evenodd')
+    clipActive = true
+  })
+  layer.on('postrender', (event) => {
+    if (clipActive) {
+      event.context.restore()
+      clipActive = false
+    }
+  })
+}
+
+/** 判断像素是否位于当前掩膜内，使点选与光标命中与视觉裁剪一致 */
+function isPixelInMask(pixel) {
+  const meta = getActiveMaskMeta()
+  if (!meta) return true
+  const layer = vectorLayers.get(meta.id)
+  const map = mapInstance.value
+  if (!layer || !map || !Array.isArray(pixel)) return true
+  const coord = map.getCoordinateFromPixel(pixel)
+  return layer.getSource().getFeatures().some((f) => f.getGeometry()?.intersectsCoordinate(coord))
+}
+
+/** 设置行政区掩膜（同一时刻仅允许一个掩膜图层） */
+function setMaskLayer(id, enabled) {
+  const meta = editor.layers.find((m) => m.id === id)
+  if (!meta || meta.kind !== 'admin') return false
+  if (enabled) {
+    editor.layers.forEach((m) => { if (m.isMask) m.isMask = false })
+    meta.isMask = true
+    setStatus(`已将「${meta.name}」设为掩膜，仅显示该行政区范围内的底图与数据`)
+  } else {
+    meta.isMask = false
+    setStatus(`已取消「${meta.name}」掩膜，恢复显示全部底图与数据`)
+  }
+  invalidateMaskCache()
+  pushHistory()
+  mapInstance.value?.render()
+  return true
+}
+
 const VERTEX_STYLE = [
   new Style({
     image: new CircleStyle({
@@ -67,7 +180,7 @@ function buildBasemapLayers() {
   const add = (baseKey, role = 'basemap', z = 0, labelOn = true) => {
     const cfg = AMAP_BASES[baseKey]
     if (!cfg) return
-    layers.push(new TileLayer({
+    const layer = new TileLayer({
       layerRole: role,
       zIndex: z,
       // 注记层同时受「显示底图」与对应类型注记开关控制
@@ -80,7 +193,9 @@ function buildBasemapLayers() {
         crossOrigin: 'anonymous',
         attributions: MAP_ATTRIBUTION,
       }),
-    }))
+    })
+    attachMaskClip(layer)
+    layers.push(layer)
   }
   if (type === 'vector' || type === 'road') {
     add(type, 'basemap', 0)
@@ -176,7 +291,7 @@ function activateEditInteractions() {
   translateInteraction = new Translate({
     features: new Collection(layer.getSource().getFeatures()),
   })
-  translateInteraction.on('translateend', () => pushHistory())
+  translateInteraction.on('translateend', () => { invalidateMaskCache(); pushHistory() })
   map.addInteraction(translateInteraction)
 
   modifyInteraction = new Modify({
@@ -185,6 +300,7 @@ function activateEditInteractions() {
   })
   modifyInteraction.on('modifyend', () => {
     regenerateAxisIfNeeded(meta)
+    invalidateMaskCache()
     pushHistory()
   })
   map.addInteraction(modifyInteraction)
@@ -271,6 +387,7 @@ function ensureArcPreviewLayer() {
       zIndex: 999,
       style: ARC_PREVIEW_STYLE,
     })
+    attachMaskClip(arcPreviewLayer)
     map.addLayer(arcPreviewLayer)
   }
   return arcPreviewLayer
@@ -467,6 +584,7 @@ function addVectorLayer(meta, features) {
     visible: meta.visible,
     style: buildStyleFunction(meta, meta.id === editor.selectedLayerId),
   })
+  attachMaskClip(layer)
   vectorLayers.set(meta.id, layer)
   map.addLayer(layer)
   editor.layers.push(meta)
@@ -541,9 +659,13 @@ function removeLayer(id) {
   if (map && layer) removeMapLayer(map, layer)
   vectorLayers.delete(id)
   const idx = editor.layers.findIndex((l) => l.id === id)
-  if (idx >= 0) editor.layers.splice(idx, 1)
+  if (idx >= 0) {
+    if (editor.layers[idx].isMask) invalidateMaskCache()
+    editor.layers.splice(idx, 1)
+  }
   if (editor.selectedLayerId === id) editor.selectedLayerId = editor.layers[0]?.id || null
   pushHistory()
+  mapInstance.value?.render()
   setStatus('已删除图层')
 }
 
@@ -679,7 +801,9 @@ function restoreSnapshot(snapshot) {
     // 延后解除样式监听抑制，避免 Vue 异步 watcher 误生成新的历史分支
     setTimeout(() => { suppressingStyleWatch = false }, 80)
   }
+  invalidateMaskCache()
   syncAllLayers()
+  map.render()
 }
 
 function undo() {
@@ -937,6 +1061,8 @@ export function initMap(targetEl) {
 
   map.on('singleclick', (evt) => {
     if (editor.tool !== 'select') return
+    // 掩膜外的要素虽已裁剪隐藏，也应避免被点选命中
+    if (!isPixelInMask(evt.pixel)) return
     let hitLayerId = null
     map.forEachFeatureAtPixel(evt.pixel, (_feature, layer) => {
       if (layer && layer.get('metaId')) {
@@ -951,7 +1077,9 @@ export function initMap(targetEl) {
   map.on('pointermove', (evt) => {
     const el = map.getTargetElement()
     if (!el) return
-    el.style.cursor = editor.tool !== 'select' ? 'crosshair' : (map.hasFeatureAtPixel(evt.pixel) ? 'pointer' : 'default')
+    el.style.cursor = editor.tool !== 'select'
+      ? 'crosshair'
+      : (isPixelInMask(evt.pixel) && map.hasFeatureAtPixel(evt.pixel) ? 'pointer' : 'default')
   })
 
   watch(() => editor.selectedLayerId, () => {
@@ -990,6 +1118,7 @@ export function getCoordinateInfo(coordinate) {
 export {
   setTool,
   setEditMode,
+  setMaskLayer,
   finishDrawing,
   cancelDrawing,
   scheduleHistory,

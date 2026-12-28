@@ -65,6 +65,8 @@ export function createLayerMeta({ name, kind, adcode = '', withChildren = false,
     visible: true,
     // 行政区默认锁定，须通过顶部「编辑图层」开启编辑模式后才允许编辑
     locked: kind === 'admin',
+    // 仅行政区可设为掩膜：开启后底图与其他数据只显示在该行政区范围内
+    isMask: false,
     zIndex: 10 + editor.layers.length,
     style: { ...(DEFAULT_STYLES[kind] || {}) },
     adcode,

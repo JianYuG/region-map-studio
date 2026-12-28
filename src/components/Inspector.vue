@@ -22,6 +22,16 @@
         </div>
       </div>
 
+      <!-- 行政区掩膜：开启后底图与其他数据仅显示在该行政区范围内 -->
+      <template v-if="meta.kind === 'admin'">
+        <div class="section-title">掩膜裁剪</div>
+        <div class="field-row">
+          <label>作为掩膜</label>
+          <el-switch :model-value="Boolean(meta.isMask)" size="small" @update:model-value="setMaskLayer(meta.id, $event)" />
+        </div>
+        <div class="mask-hint">开启后仅显示该行政区范围内的底图与数据；同一时刻仅允许一个掩膜，关闭或删除该行政区即恢复全图。</div>
+      </template>
+
       <!-- 区域类：行政区 / 快速多边形 / 发展轴线 -->
       <template v-if="['admin', 'polygon', 'axis'].includes(meta.kind)">
         <div class="section-title">区域填充与荧光边界</div>
@@ -212,7 +222,7 @@
 <script setup>
 import { computed, watch, ref } from 'vue'
 import { editor, getLayerMeta } from '../store/editor.js'
-import { pushHistory } from '../composables/useMap.js'
+import { pushHistory, setMaskLayer } from '../composables/useMap.js'
 import { ARROW_TYPES, ARROW_POSITIONS } from '../utils/arrow.js'
 import { NODE_SHAPES } from '../utils/style.js'
 import { ICON_CATEGORIES, getIconsByCategory } from '../utils/symbolLibrary.js'
@@ -253,4 +263,5 @@ function updateAxisArrow(val) {
 <style scoped>
 .empty { color: var(--text-2); text-align: center; padding: 40px 10px; line-height: 1.8; font-size: 12px; }
 .val { font-size: 11px; color: var(--text-2); min-width: 36px; text-align: right; }
+.mask-hint { color: var(--text-2); font-size: 10px; line-height: 1.6; margin: -4px 0 10px; }
 </style>

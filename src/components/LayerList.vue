@@ -12,7 +12,7 @@
       <span class="layer-swatch" :style="{ background: swatch(meta) }"></span>
       <div style="flex: 1; min-width: 0;">
         <div class="item-name">{{ meta.name }}</div>
-        <div class="item-meta">{{ kindLabel(meta.kind) }}<template v-if="meta.featureCount > 1"> · {{ meta.featureCount }} 要素</template></div>
+        <div class="item-meta">{{ kindLabel(meta.kind) }}<template v-if="meta.featureCount > 1"> · {{ meta.featureCount }} 要素</template><span v-if="meta.isMask" class="mask-tag"> · 掩膜</span></div>
       </div>
       <button class="icon-btn" :title="meta.visible ? '隐藏' : '显示'" @click.stop="meta.visible = !meta.visible">{{ meta.visible ? '👁' : '🚫' }}</button>
       <button
@@ -50,4 +50,5 @@ function swatch(meta) {
 <style scoped>
 .empty { color: var(--text-2); font-size: 12px; text-align: center; padding: 24px 0; }
 .icon-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.mask-tag { color: var(--accent); font-weight: 600; }
 </style>
