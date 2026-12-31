@@ -27,6 +27,7 @@
       <el-button size="small" @click="saveProject">保存 JSON</el-button>
       <el-button size="small" @click="triggerImport">导入 JSON</el-button>
       <input ref="fileInput" type="file" accept="application/json,.json,.geojson" style="display:none" @change="onImportFile" />
+      <el-button size="small" type="primary" @click="coordVisible = true">坐标转换</el-button>
       <el-button size="small" type="success" @click="$emit('open-export')">导出 PNG</el-button>
       <el-button size="small" :type="hasKey ? 'default' : 'warning'" plain @click="$emit('open-key')">
         {{ hasKey ? '高德 Key 已配置' : '配置高德 Key' }}
@@ -50,6 +51,8 @@
         </div>
       </div>
     </el-dialog>
+
+    <CoordTransformDialog v-model="coordVisible" />
   </header>
 </template>
 
@@ -58,6 +61,7 @@ import { computed, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { editor } from '../store/editor.js'
 import { DEMO_SCENES } from '../config/demos.js'
+import CoordTransformDialog from './CoordTransformDialog.vue'
 import {
   historyState,
   undo, redo, clearAll, loadDemoScene, serializeProject, downloadJson, restoreSnapshot,
@@ -67,6 +71,7 @@ import {
 const emit = defineEmits(['open-export', 'open-key'])
 const fileInput = ref(null)
 const demoVisible = ref(false)
+const coordVisible = ref(false)
 const hasKey = computed(() => Boolean(editor.basemap.key))
 
 function onUndo() {
