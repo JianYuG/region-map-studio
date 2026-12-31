@@ -31,9 +31,20 @@ import { arrowSvgDataUri } from '../utils/arrow.js'
 import { getIconById } from '../utils/symbolLibrary.js'
 import { exportMapPng, downloadJson } from '../utils/export.js'
 import { getDemoScene } from '../config/demos.js'
+import { extractFeatureProperties, guessKindFromGeoJSON } from '../utils/featureInfo.js'
 
 export const mapInstance = ref(null)
 export const vectorLayers = new Map()
+
+/** 要素字段属性查询结果（纯数据，避免 Vue 代理 OpenLayers Feature 实例） */
+export const featureInfo = reactive({
+  open: false,
+  hits: [],
+  activeIndex: 0,
+  pixel: [0, 0],
+})
+const featureRefs = new Map()
+let highlightLayer = null
 
 /** 历史记录状态（供工具栏按钮绑定禁用态） */
 export const historyState = reactive({ canUndo: false, canRedo: false, index: -1, length: 0 })
@@ -162,6 +173,147 @@ function setMaskLayer(id, enabled) {
   pushHistory()
   mapInstance.value?.render()
   return true
+}
+
+// ---------------- 要素字段属性查询 ----------------
+const HIGHLIGHT_STYLE = new Style({
+  stroke: new Stroke({ color: '#fff59d', width: 3, lineDash: [8, 5] }),
+  fill: new Fill({ color: 'rgba(255, 245, 157, 0.16)' }),
+  image: new CircleStyle({
+    radius: 10,
+    fill: new Fill({ color: 'rgba(255, 245, 157, 0.25)' }),
+    stroke: new Stroke({ color: '#fff59d', width: 3 }),
+  }),
+})
+
+/** 创建要素高亮层（不纳入 vectorLayers，导出 PNG 时自动隐藏） */
+function ensureHighlightLayer() {
+  const map = mapInstance.value
+  if (!map || highlightLayer) return highlightLayer
+  highlightLayer = new VectorLayer({
+    properties: { layerRole: 'feature-highlight' },
+    source: new VectorSource(),
+    zIndex: 998,
+    style: HIGHLIGHT_STYLE,
+  })
+  attachMaskClip(highlightLayer)
+  map.addLayer(highlightLayer)
+  return highlightLayer
+}
+
+function setHighlightFeature(key) {
+  const layer = ensureHighlightLayer()
+  if (!layer) return
+  layer.getSource().clear(true)
+  const feature = featureRefs.get(key)
+  if (feature?.getGeometry()) {
+    layer.getSource().addFeature(new Feature({ geometry: feature.getGeometry().clone() }))
+  }
+}
+
+function closeFeatureInfo() {
+  featureInfo.open = false
+  featureInfo.hits = []
+  featureInfo.activeIndex = 0
+  featureRefs.clear()
+  highlightLayer?.getSource().clear(true)
+}
+
+function applyActiveHit() {
+  const hit = featureInfo.hits[featureInfo.activeIndex]
+  if (!hit) {
+    closeFeatureInfo()
+    return
+  }
+  if (hit.layerId && getLayerMeta(hit.layerId)) editor.selectedLayerId = hit.layerId
+  setHighlightFeature(hit.key)
+}
+
+function selectFeatureHit(index) {
+  if (!featureInfo.open || !featureInfo.hits.length) return
+  const next = ((index % featureInfo.hits.length) + featureInfo.hits.length) % featureInfo.hits.length
+  featureInfo.activeIndex = next
+  applyActiveHit()
+}
+
+/** 收集点击像素处命中的所有业务要素（自上而下，含行政区与导入 GeoJSON） */
+function collectFeatureHits(pixel) {
+  const map = mapInstance.value
+  if (!map || !Array.isArray(pixel)) return []
+  const hits = []
+  const seen = new Set()
+  map.forEachFeatureAtPixel(pixel, (feature, layer) => {
+    if (!layer || !layer.get('metaId')) return false
+    const meta = getLayerMeta(layer.get('metaId'))
+    if (!meta || !meta.visible) return false
+    const key = `${meta.id}:${feature.ol_uid ?? hits.length}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    const info = extractFeatureProperties(feature)
+    featureRefs.set(key, feature)
+    hits.push({
+      key,
+      layerId: meta.id,
+      layerName: meta.name,
+      kind: meta.kind,
+      geometryType: info.geometryType,
+      rows: info.rows,
+      raw: info.raw,
+    })
+    return false
+  }, { hitTolerance: 6 })
+  // OpenLayers 默认按命中像素距离排序；属性查询优先按图层绘制层级（上层优先），
+  // 避免旧行政区面要素盖过刚导入的点/线要素
+  hits.sort((a, b) => (getLayerMeta(b.layerId)?.zIndex ?? 0) - (getLayerMeta(a.layerId)?.zIndex ?? 0))
+  return hits
+}
+
+function openFeatureInfo(hits, pixel) {
+  if (!editor.queryEnabled || !hits.length) {
+    closeFeatureInfo()
+    return false
+  }
+  featureInfo.hits = hits
+  featureInfo.activeIndex = 0
+  featureInfo.pixel = Array.isArray(pixel) ? [pixel[0], pixel[1]] : [0, 0]
+  featureInfo.open = true
+  applyActiveHit()
+  const top = hits[0]
+  const label = top.rows.find((r) => r.key === 'name')?.value
+  setStatus(`已查询「${top.layerName}」${label ? ` · ${label}` : ''}字段属性（命中 ${hits.length} 个要素）`)
+  return true
+}
+
+function toggleQuery() {
+  editor.queryEnabled = !editor.queryEnabled
+  if (!editor.queryEnabled) closeFeatureInfo()
+  setStatus(editor.queryEnabled
+    ? '已开启属性查询：单击地图上的行政区或导入要素可查看字段属性'
+    : '已关闭属性查询：单击地图仅选中图层')
+  return editor.queryEnabled
+}
+
+/** 导入标准 GeoJSON 为独立可编辑图层，完整保留原始字段供属性查询 */
+function importGeoJSON(json, fileName = '导入数据') {
+  const format = new GeoJSON()
+  let features
+  try {
+    features = format.readFeatures(json, {
+      dataProjection: 'EPSG:4326',
+      featureProjection: 'EPSG:3857',
+    })
+  } catch (err) {
+    throw new Error(`GeoJSON 解析失败：${err.message}`)
+  }
+  if (!features.length) throw new Error('GeoJSON 中没有可用的几何要素')
+  const kind = guessKindFromGeoJSON(json) || 'node'
+  const name = String(fileName || '导入数据').replace(/\.(geo)?json$/i, '') || '导入数据'
+  const meta = createLayerMeta({ name, kind, featureCount: features.length })
+  if (kind === 'polygon' && features.some((f) => f.get('name'))) meta.style.showLabel = true
+  const layer = addVectorLayer(meta, features)
+  if (layer) fitLayer(meta.id)
+  setStatus(`已导入「${name}」，共 ${features.length} 个要素；单击任意要素可查看字段属性`)
+  return layer
 }
 
 const VERTEX_STYLE = [
@@ -471,6 +623,7 @@ function setTool(tool) {
   const map = mapInstance.value
   editor.tool = tool
   clearArcPreview()
+  if (tool !== 'select') closeFeatureInfo()
   if (!map) return
 
   // 清理旧绘制交互：先标记失效并放弃未完成草图，再移除交互，避免旧交互的 drawend 误触发
@@ -664,6 +817,19 @@ function removeLayer(id) {
     editor.layers.splice(idx, 1)
   }
   if (editor.selectedLayerId === id) editor.selectedLayerId = editor.layers[0]?.id || null
+  if (featureInfo.open && featureInfo.hits.some((h) => h.layerId === id)) {
+    for (const key of [...featureRefs.keys()]) {
+      if (key.startsWith(`${id}:`)) featureRefs.delete(key)
+    }
+    const remaining = featureInfo.hits.filter((h) => h.layerId !== id)
+    if (remaining.length) {
+      featureInfo.hits = remaining
+      featureInfo.activeIndex = Math.min(featureInfo.activeIndex, remaining.length - 1)
+      applyActiveHit()
+    } else {
+      closeFeatureInfo()
+    }
+  }
   pushHistory()
   mapInstance.value?.render()
   setStatus('已删除图层')
@@ -774,6 +940,7 @@ function restoreSnapshot(snapshot) {
   const map = mapInstance.value
   if (!map) return
   clearPendingHistory()
+  closeFeatureInfo()
   restoring = true
   suppressWatch = true
   suppressingStyleWatch = true
@@ -838,6 +1005,7 @@ function clearAll() {
     return false
   }
   clearArcPreview()
+  closeFeatureInfo()
   beginBatch()
   try {
     ;[...vectorLayers.keys()].forEach(removeLayer)
@@ -953,6 +1121,7 @@ async function loadDemoScene(sceneId = 'yrd') {
   beginBatch()
   try {
     // 清空作为同一历史事务，保证「撤销」可一次性回到加载前
+    closeFeatureInfo()
     ;[...vectorLayers.keys()].forEach(removeLayer)
     editor.legend.enabled = false
     editor.legend.items = []
@@ -1058,20 +1227,24 @@ export function initMap(targetEl) {
     controls: [],
   })
   mapInstance.value = map
+  ensureHighlightLayer()
 
   map.on('singleclick', (evt) => {
     if (editor.tool !== 'select') return
     // 掩膜外的要素虽已裁剪隐藏，也应避免被点选命中
-    if (!isPixelInMask(evt.pixel)) return
-    let hitLayerId = null
-    map.forEachFeatureAtPixel(evt.pixel, (_feature, layer) => {
-      if (layer && layer.get('metaId')) {
-        hitLayerId = layer.get('metaId')
-        return true
-      }
-      return false
-    }, { hitTolerance: 6 })
-    editor.selectedLayerId = hitLayerId
+    if (!isPixelInMask(evt.pixel)) {
+      closeFeatureInfo()
+      editor.selectedLayerId = null
+      return
+    }
+    const hits = collectFeatureHits(evt.pixel)
+    editor.selectedLayerId = hits[0]?.layerId || null
+    if (editor.queryEnabled) {
+      if (hits.length) openFeatureInfo(hits, evt.pixel)
+      else closeFeatureInfo()
+    } else {
+      closeFeatureInfo()
+    }
   })
 
   map.on('pointermove', (evt) => {
@@ -1127,6 +1300,10 @@ export {
   endBatch,
   addBoundaryLayer,
   addFeatureLayer,
+  importGeoJSON,
+  toggleQuery,
+  selectFeatureHit,
+  closeFeatureInfo,
   addSymbolAt,
   dropSymbolAtPixel,
   removeLayer,

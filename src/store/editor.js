@@ -16,6 +16,8 @@ export const editor = reactive({
   tool: 'select',
   /** 行政区编辑模式：默认关闭，需用户点击顶部「编辑图层」后才允许拖动/改顶点 */
   editMode: false,
+  /** 要素字段属性查询：开启后单击地图要素弹出字段属性（含行政区与导入 GeoJSON） */
+  queryEnabled: true,
   drawOpts: {
     axisWidth: 14000,
     axisArrow: true,

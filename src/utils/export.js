@@ -91,11 +91,14 @@ export async function exportMapPng(map, legend, options = {}) {
   } = options
 
   const baseLayers = map.getLayers().getArray().filter((l) => ['basemap', 'basemap-label'].includes(l.get('layerRole')))
+  const highlightLayers = map.getLayers().getArray().filter((l) => l.get('layerRole') === 'feature-highlight')
   const oldVisible = baseLayers.map((l) => l.getVisible())
+  const oldHighlightVisible = highlightLayers.map((l) => l.getVisible())
   const oldRatio = map.getPixelRatio()
 
   try {
     if (hideBasemap) baseLayers.forEach((l) => l.setVisible(false))
+    highlightLayers.forEach((l) => l.setVisible(false))
     map.setPixelRatio(scale)
     map.renderSync()
     const srcCanvas = map.getViewport().querySelector('canvas')
@@ -116,6 +119,7 @@ export async function exportMapPng(map, legend, options = {}) {
     link.click()
   } finally {
     baseLayers.forEach((l, i) => l.setVisible(oldVisible[i]))
+    highlightLayers.forEach((l, i) => l.setVisible(oldHighlightVisible[i]))
     map.setPixelRatio(oldRatio)
     map.renderSync()
   }

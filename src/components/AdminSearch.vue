@@ -38,6 +38,7 @@
 
     <div class="source-note">
       边界来源：阿里云 DataV GeoAtlas（areas_v3，GCJ-02，与高德底图同坐标系）。<br />
+      添加后单击地图上的行政区，可查看该要素的字段属性（adcode、name、center 等）。<br />
       数据仅供学习交流，非法定界线；正式发布请使用自然资源部标准地图。
     </div>
   </div>

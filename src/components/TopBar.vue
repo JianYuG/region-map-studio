@@ -26,7 +26,7 @@
       <el-divider direction="vertical" />
       <el-button size="small" @click="saveProject">保存 JSON</el-button>
       <el-button size="small" @click="triggerImport">导入 JSON</el-button>
-      <input ref="fileInput" type="file" accept="application/json,.json" style="display:none" @change="onImportFile" />
+      <input ref="fileInput" type="file" accept="application/json,.json,.geojson" style="display:none" @change="onImportFile" />
       <el-button size="small" type="success" @click="$emit('open-export')">导出 PNG</el-button>
       <el-button size="small" :type="hasKey ? 'default' : 'warning'" plain @click="$emit('open-key')">
         {{ hasKey ? '高德 Key 已配置' : '配置高德 Key' }}
@@ -61,7 +61,7 @@ import { DEMO_SCENES } from '../config/demos.js'
 import {
   historyState,
   undo, redo, clearAll, loadDemoScene, serializeProject, downloadJson, restoreSnapshot,
-  beginBatch, endBatch, setEditMode,
+  beginBatch, endBatch, setEditMode, importGeoJSON,
 } from '../composables/useMap.js'
 
 const emit = defineEmits(['open-export', 'open-key'])
@@ -121,10 +121,17 @@ async function onImportFile(e) {
   try {
     const text = await file.text()
     const json = JSON.parse(text)
-    if (!json || !Array.isArray(json.layers)) throw new Error('文件格式不正确')
-    beginBatch()
-    try { restoreSnapshot(text) } finally { endBatch() }
-    ElMessage.success('项目已导入')
+    if (json && Array.isArray(json.layers)) {
+      // 本工具保存的项目 JSON：整体恢复，原有字段属性完整保留
+      beginBatch()
+      try { restoreSnapshot(text) } finally { endBatch() }
+      ElMessage.success('项目已导入')
+    } else {
+      // 标准 GeoJSON（FeatureCollection / Feature / Geometry）：作为新图层导入并保留全部字段
+      const layer = importGeoJSON(json, file.name)
+      const count = layer?.getSource()?.getFeatures().length || 0
+      ElMessage.success(`已导入 ${count} 个要素，单击要素可查看字段属性`)
+    }
   } catch (err) {
     ElMessage.error(`导入失败：${err.message}`)
   } finally {

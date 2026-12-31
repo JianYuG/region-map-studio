@@ -29,6 +29,13 @@
             :title="currentLabelTitle"
             @click="toggleCurrentLabel"
           >{{ currentLabelVisible ? '标注 开' : '标注 关' }}</el-button>
+          <el-button
+            class="map-tool-btn"
+            size="small"
+            :type="editor.queryEnabled ? 'success' : 'default'"
+            title="属性查询：单击行政区或导入的要素查看字段属性"
+            @click="toggleQuery"
+          >ⓘ 属性</el-button>
         </div>
 
         <div v-if="editor.tool !== 'select'" class="draw-control-bar">
@@ -38,6 +45,7 @@
         </div>
 
         <LegendOverlay />
+        <FeatureInfoPopup />
 
         <div class="status-bar">
           <span>● {{ editor.status }}</span>
@@ -60,13 +68,14 @@ import TopBar from './components/TopBar.vue'
 import LeftPanel from './components/LeftPanel.vue'
 import Inspector from './components/Inspector.vue'
 import LegendOverlay from './components/LegendOverlay.vue'
+import FeatureInfoPopup from './components/FeatureInfoPopup.vue'
 import AmapKeyDialog from './components/AmapKeyDialog.vue'
 import ExportDialog from './components/ExportDialog.vue'
 import { editor } from './store/editor.js'
 import {
   initMap, mapInstance, getCoordinateInfo, removeLayer, undo, redo,
   finishDrawing, cancelDrawing, scheduleHistory, clearPendingHistory, fitAll,
-  dropSymbolAtPixel,
+  dropSymbolAtPixel, toggleQuery,
 } from './composables/useMap.js'
 import { ICON_DRAG_MIME, symbolSvgDataUri } from './utils/symbolLibrary.js'
 
